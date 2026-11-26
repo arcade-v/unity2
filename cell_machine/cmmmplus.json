@@ -1,0 +1,16 @@
+{
+"companyName": "Milenakos",
+"productName": "CMMM+ Milenakos Mod",
+"productVersion": "0.0.0.1",
+"dataUrl": "cmmmplus.data.unityweb",
+"wasmCodeUrl": "cmmmplus.wasm.code.unityweb",
+"wasmFrameworkUrl": "cmmmplus.wasm.framework.unityweb",
+"graphicsAPI": ["WebGL 2.0","WebGL 1.0"],
+"webglContextAttributes": {"preserveDrawingBuffer": false},
+"splashScreenStyle": "Dark",
+"backgroundColor": "#000000",
+"cacheControl": {"default": "must-revalidate"},
+"developmentBuild": false,
+"multithreading": false,
+"unityVersion": "2019.4.28f1"
+}
