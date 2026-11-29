@@ -1,26 +1,695 @@
 <!DOCTYPE html>
 <html lang="en-us">
-  <head>
-    <base href="https://cdn.jsdelivr.net/gh/arcade-v/unity2/cell_machine/"> 
+<head>
     <meta charset="utf-8">
-    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+
+    <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans&display=swap" rel="stylesheet">
+
     <title>Unity WebGL Player | CMMM+ Milenakos Mod</title>
-    <link rel="shortcut icon" href="TemplateData/favicon.ico">
-    <link rel="stylesheet" href="TemplateData/style.css">
-    <script src="TemplateData/UnityProgress.js"></script>
-    <script src="Build/UnityLoader.js"></script>
+
+    <base href="https://cdn.jsdelivr.net/gh/arcade-v/unity2/cell_machine/">
+
+    <link id="favicon" rel="shortcut icon">
+    <link id="unity-style" rel="stylesheet">
+
     <script>
-      var unityInstance = UnityLoader.instantiate("unityContainer", "Build/cmmmplus.json", {onProgress: UnityProgress});
+    (() => {
+        "use strict";
+
+        const cdnBases = [
+            "https://cdn.jsdelivr.net/gh/arcade-v/unity2/cell_machine/",
+            "https://fastly.jsdelivr.net/gh/arcade-v/unity2/cell_machine/",
+            "https://testingcf.jsdelivr.net/gh/arcade-v/unity2/cell_machine/",
+            "https://gcore.jsdelivr.net/gh/arcade-v/unity2/cell_machine/",
+            "https://raw.githack.com/arcade-v/unity2/main/cell_machine/",
+            "https://raw.githubusercontent.com/arcade-v/unity2/refs/heads/main/cell_machine/",
+            "https://cdn.statically.io/gh/arcade-v/unity2/cell_machine/"
+        ];
+
+        const OriginalXHR = window.XMLHttpRequest;
+
+        function getPath(url) {
+            try {
+                const parsed = new URL(url, cdnBases[0]);
+
+                for (const base of cdnBases) {
+                    if (parsed.href.startsWith(base)) {
+                        return parsed.href.slice(base.length);
+                    }
+                }
+
+                return null;
+            } catch {
+                return null;
+            }
+        }
+
+        function getMirrors(path) {
+            return cdnBases.map(base => base + path);
+        }
+
+        let loadingFinished = false;
+
+        const loading = {
+            update(progress, message) {
+                if (loadingFinished) return;
+
+                const bar = document.getElementById("progress-bar");
+                const text = document.getElementById("loading-status");
+                const percentage = document.getElementById("loading-percent");
+
+                if (bar) {
+                    bar.style.width = Math.min(100, progress) + "%";
+                }
+
+                if (percentage) {
+                    percentage.textContent = Math.round(progress) + "%";
+                }
+
+                if (text && message) {
+                    text.textContent = message;
+                }
+            },
+
+            hide() {
+                if (loadingFinished) return;
+
+                loadingFinished = true;
+
+                const screen = document.getElementById("loading-screen");
+
+                if (!screen) return;
+
+                screen.classList.add("hidden");
+
+                const spinner = screen.querySelector(".loading-spinner");
+
+                if (spinner) {
+                    spinner.style.animation = "none";
+                }
+
+                setTimeout(() => {
+                    screen.remove();
+                }, 650);
+
+                console.log("Unity loading screen removed.");
+            },
+
+            error(message) {
+                const text = document.getElementById("loading-status");
+                const error = document.getElementById("loading-error");
+
+                if (text) text.textContent = "Loading failed";
+
+                if (error) {
+                    error.textContent = message;
+                    error.style.display = "block";
+                }
+            }
+        };
+
+        function loadResource(path, elementId, index = 0) {
+            if (index >= cdnBases.length) {
+                console.error("All CDN sources failed:", path);
+                return;
+            }
+
+            const element = document.getElementById(elementId);
+            const url = cdnBases[index] + path;
+
+            element.href = url;
+
+            element.onload = () => console.log("Loaded:", url);
+
+            element.onerror = () => {
+                console.warn("Failed:", url);
+                loadResource(path, elementId, index + 1);
+            };
+        }
+
+        function loadScript(path, index = 0) {
+            if (index >= cdnBases.length) {
+                return Promise.reject(
+                    new Error("All CDN sources failed: " + path)
+                );
+            }
+
+            const url = cdnBases[index] + path;
+
+            return new Promise((resolve, reject) => {
+                const script = document.createElement("script");
+
+                script.src = url;
+
+                script.onload = () => {
+                    console.log("Loaded:", url);
+                    resolve();
+                };
+
+                script.onerror = () => {
+                    console.warn("Failed:", url);
+                    script.remove();
+
+                    loadScript(path, index + 1)
+                        .then(resolve)
+                        .catch(reject);
+                };
+
+                document.head.appendChild(script);
+            });
+        }
+
+        class FallbackXHR extends OriginalXHR {
+            constructor() {
+                super();
+
+                this._fallbackIntercepted = false;
+                this._fallbackHeaders = [];
+                this._fallbackActiveRequest = null;
+                this._fallbackAborted = false;
+                this._fallbackCompleted = false;
+            }
+
+            open(method, url, async = true, user, password) {
+                this._fallbackMethod = method;
+                this._fallbackUrl = url;
+                this._fallbackAsync = async;
+                this._fallbackUser = user;
+                this._fallbackPassword = password;
+
+                this._fallbackPath = getPath(url);
+
+                if (!this._fallbackPath) {
+                    this._fallbackIntercepted = false;
+
+                    return super.open(method, url, async, user, password);
+                }
+
+                this._fallbackIntercepted = true;
+                this._fallbackHeaders = [];
+                this._fallbackCompleted = false;
+                this._fallbackAborted = false;
+            }
+
+            setRequestHeader(name, value) {
+                if (this._fallbackIntercepted) {
+                    this._fallbackHeaders.push([name, value]);
+                    return;
+                }
+
+                return super.setRequestHeader(name, value);
+            }
+
+            send(body = null) {
+                if (!this._fallbackIntercepted) {
+                    return super.send(body);
+                }
+
+                const xhr = this;
+                const urls = getMirrors(this._fallbackPath);
+
+                let index = 0;
+
+                const finishError = () => {
+                    if (xhr._fallbackCompleted) return;
+
+                    xhr._fallbackCompleted = true;
+
+                    console.error("All CDN mirrors failed:", xhr._fallbackPath);
+
+                    xhr.dispatchEvent(new ProgressEvent("error"));
+                    xhr.dispatchEvent(new ProgressEvent("loadend"));
+                };
+
+                const attempt = () => {
+                    if (xhr._fallbackAborted || xhr._fallbackCompleted) return;
+
+                    if (index >= urls.length) {
+                        finishError();
+                        return;
+                    }
+
+                    const url = urls[index++];
+
+                    console.log("Trying:", url);
+
+                    const request = new OriginalXHR();
+
+                    xhr._fallbackActiveRequest = request;
+
+                    request.open(
+                        xhr._fallbackMethod,
+                        url,
+                        true,
+                        xhr._fallbackUser,
+                        xhr._fallbackPassword
+                    );
+
+                    try {
+                        request.responseType = xhr.responseType;
+                        request.timeout = xhr.timeout;
+                        request.withCredentials = xhr.withCredentials;
+
+                        xhr._fallbackHeaders.forEach(([name, value]) => {
+                            request.setRequestHeader(name, value);
+                        });
+                    } catch (error) {
+                        console.warn("XHR setup warning:", error);
+                    }
+
+                    request.onprogress = event => {
+                        xhr.dispatchEvent(new ProgressEvent("progress", {
+                            lengthComputable: event.lengthComputable,
+                            loaded: event.loaded,
+                            total: event.total
+                        }));
+                    };
+
+                    request.onload = () => {
+                        if (request.status >= 200 && request.status < 300) {
+                            xhr._fallbackCompleted = true;
+
+                            console.log("Loaded:", url);
+
+                            [
+                                "readyState",
+                                "status",
+                                "statusText",
+                                "response",
+                                "responseText",
+                                "responseXML",
+                                "responseURL"
+                            ].forEach(property => {
+                                try {
+                                    Object.defineProperty(xhr, property, {
+                                        configurable: true,
+                                        get: () => request[property]
+                                    });
+                                } catch {}
+                            });
+
+                            xhr.dispatchEvent(new ProgressEvent("readystatechange"));
+                            xhr.dispatchEvent(new ProgressEvent("load"));
+                            xhr.dispatchEvent(new ProgressEvent("loadend"));
+                        } else {
+                            console.warn("HTTP " + request.status + ":", url);
+                            attempt();
+                        }
+                    };
+
+                    request.onerror = () => {
+                        console.warn("Network error:", url);
+                        attempt();
+                    };
+
+                    request.ontimeout = () => {
+                        console.warn("Timeout:", url);
+                        attempt();
+                    };
+
+                    request.onabort = () => {
+                        if (!xhr._fallbackAborted) attempt();
+                    };
+
+                    try {
+                        request.send(body);
+                    } catch (error) {
+                        console.warn("Request failed:", url, error);
+                        attempt();
+                    }
+                };
+
+                attempt();
+            }
+
+            abort() {
+                if (this._fallbackIntercepted) {
+                    this._fallbackAborted = true;
+                    this._fallbackActiveRequest?.abort();
+                    return;
+                }
+
+                return super.abort();
+            }
+
+            getAllResponseHeaders() {
+                if (this._fallbackIntercepted) {
+                    return this._fallbackActiveRequest
+                        ? this._fallbackActiveRequest.getAllResponseHeaders()
+                        : "";
+                }
+
+                return super.getAllResponseHeaders();
+            }
+
+            getResponseHeader(name) {
+                if (this._fallbackIntercepted) {
+                    return this._fallbackActiveRequest
+                        ? this._fallbackActiveRequest.getResponseHeader(name)
+                        : null;
+                }
+
+                return super.getResponseHeader(name);
+            }
+        }
+
+        window.XMLHttpRequest = FallbackXHR;
+
+        // Unity progress callback
+        window.UnityProgress = function(instance, progress) {
+            if (loadingFinished) return;
+
+            const status = instance?.Module?.status || "";
+
+            loading.update(
+                progress * 100,
+                status || (progress >= 1
+                    ? "Initializing game..."
+                    : "Downloading game files...")
+            );
+        };
+
+        // Detect actual Unity canvas initialization.
+        function watchUnityCanvas() {
+            const container = document.getElementById("unityContainer");
+
+            if (!container) return;
+
+            const checkCanvas = () => {
+                const canvas = container.querySelector("canvas");
+
+                if (!canvas || loadingFinished) return;
+
+                console.log("Unity canvas detected.");
+
+                // Preserve transparent CSS backgrounds.
+                canvas.style.background = "transparent";
+
+                // Hide once Unity has had time to initialize its canvas.
+                requestAnimationFrame(() => {
+                    requestAnimationFrame(() => {
+                        if (canvas.isConnected) {
+                            loading.hide();
+                        }
+                    });
+                });
+            };
+
+            const observer = new MutationObserver(checkCanvas);
+
+            observer.observe(container, {
+                childList: true,
+                subtree: true
+            });
+
+            checkCanvas();
+        }
+
+        async function loadConfig(index = 0) {
+            if (index >= cdnBases.length) {
+                throw new Error("All CDN sources failed: cmmmplus.json");
+            }
+
+            const url = cdnBases[index] + "Build/cmmmplus.json";
+
+            try {
+                loading.update(5 + index, "Loading game configuration...");
+
+                const response = await fetch(url, {
+                    cache: "no-store"
+                });
+
+                if (!response.ok) {
+                    throw new Error("HTTP " + response.status);
+                }
+
+                await response.json();
+
+                console.log("Using Unity config:", url);
+
+                loading.update(10, "Preparing Unity...");
+
+                window.unityInstance = UnityLoader.instantiate(
+                    "unityContainer",
+                    url,
+                    {
+                        onProgress: window.UnityProgress
+                    }
+                );
+
+                watchUnityCanvas();
+
+            } catch (error) {
+                console.warn("Config failed:", url, error);
+                return loadConfig(index + 1);
+            }
+        }
+
+        window.addEventListener("DOMContentLoaded", async () => {
+            loadResource("TemplateData/favicon.ico", "favicon");
+            loadResource("TemplateData/style.css", "unity-style");
+
+            try {
+                loading.update(2, "Loading Unity engine...");
+
+                await loadScript("TemplateData/UnityProgress.js");
+                await loadScript("Build/UnityLoader.js");
+
+                // Restore our own callback after Unity scripts load.
+                window.UnityProgress = function(instance, progress) {
+                    if (loadingFinished) return;
+
+                    const status = instance?.Module?.status || "";
+
+                    loading.update(
+                        progress * 100,
+                        status || (progress >= 1
+                            ? "Starting game..."
+                            : "Downloading game files...")
+                    );
+                };
+
+                loading.update(8, "Loading game configuration...");
+
+                await loadConfig();
+
+            } catch (error) {
+                console.error("Unity initialization failed:", error);
+
+                loading.error(
+                    "Failed to load Unity files. Check the browser console."
+                );
+            }
+        });
+
+        window.addEventListener("unity-loaded", () => {
+            loading.hide();
+        });
+
+    })();
     </script>
-  </head>
-  <body>
-    <div class="webgl-content">
-      <div id="unityContainer" style="width: 960px; height: 600px"></div>
-      <div class="footer">
-        <div class="webgl-logo"></div>
-        <div class="fullscreen" onclick="unityInstance.SetFullscreen(1)"></div>
-        <div class="title">CMMM+ Milenakos Mod</div>
-      </div>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+
+            background: transparent !important;
+            background-color: transparent !important;
+        }
+
+        body {
+            font-family: 'Pixelify Sans', cursive;
+        }
+
+        /* Unity */
+
+        .webgl-content,
+        #unityContainer,
+        #unityContainer canvas {
+            position: fixed;
+            inset: 0;
+
+            width: 100% !important;
+            height: 100% !important;
+
+            margin: 0;
+            padding: 0;
+
+            border: 0;
+            outline: none;
+
+            background: transparent !important;
+            background-color: transparent !important;
+        }
+
+        #unityContainer {
+            z-index: 1;
+            overflow: hidden;
+        }
+
+        #unityContainer canvas {
+            display: block;
+            object-fit: contain;
+        }
+
+        /* Remove Unity's default background elements */
+
+        #unityContainer > div,
+        #unityContainer > canvas {
+            background-color: transparent !important;
+        }
+
+        .footer {
+            display: none !important;
+        }
+
+        /* Loading screen */
+
+        #loading-screen {
+            position: fixed;
+            inset: 0;
+            z-index: 99999;
+
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+
+            background: transparent !important;
+            color: #fff;
+
+            transition:
+                opacity .6s ease,
+                visibility .6s ease;
+        }
+
+        #loading-screen.hidden {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+
+        .loading-content {
+            width: min(420px, 85vw);
+            text-align: center;
+        }
+
+        .loading-title {
+            font-size: clamp(22px, 5vw, 36px);
+            font-family: 'Pixelify Sans', cursive;
+            font-weight: 800;
+            letter-spacing: 3px;
+            margin-bottom: 12px;
+        }
+
+        .loading-subtitle {
+            color: #888;
+            font-size: 13px;
+            letter-spacing: 2px;
+            margin-bottom: 42px;
+        }
+
+        .loading-spinner {
+            width: 48px;
+            height: 48px;
+            margin: 0 auto 32px;
+
+            border: 4px solid #292929;
+            border-top-color: #7f00ff;
+            border-radius: 50%;
+
+            animation: spin .8s linear infinite;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        .loading-bar-container {
+            width: 100%;
+            height: 5px;
+            overflow: hidden;
+            background: #252525;
+            border-radius: 10px;
+        }
+
+        #progress-bar {
+            width: 0%;
+            height: 100%;
+            background: #7f00ff;
+            border-radius: 10px;
+            transition: width .25s ease;
+            box-shadow: 0 0 12px #7f00ff;
+        }
+
+        .loading-info {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 12px;
+            font-size: 12px;
+            color: #888;
+        }
+
+        #loading-status {
+            margin-top: 22px;
+            color: #aaa;
+            font-size: 13px;
+        }
+
+        #loading-error {
+            display: none;
+            color: #ff5555;
+            margin-top: 20px;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+
+        @media (max-width: 600px) {
+            .loading-title {
+                letter-spacing: 2px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="unityContainer"></div>
+
+    <div id="loading-screen">
+        <div class="loading-content">
+
+            <div class="loading-title">CMMM+</div>
+
+            <div class="loading-subtitle">MILENAKOS MOD</div>
+
+            <div class="loading-spinner"></div>
+
+            <div class="loading-bar-container">
+                <div id="progress-bar"></div>
+            </div>
+
+            <div class="loading-info">
+                <span id="loading-status">Initializing...</span>
+                <span id="loading-percent">0%</span>
+            </div>
+
+            <div id="loading-error"></div>
+
+        </div>
     </div>
-  </body>
+
+</body>
 </html>
